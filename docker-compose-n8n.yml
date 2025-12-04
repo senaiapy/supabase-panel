@@ -1,0 +1,449 @@
+name: supabase-n8n
+
+services:
+  studio:
+    container_name: supabase-studio-n8n
+    image: supabase/studio:2025.06.30-sha-6f5982d
+    restart: unless-stopped
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "require('http').get('http://localhost:3000/api/profile', (r) => {if (r.statusCode !== 200) throw new Error(r.statusCode)})"
+        ]
+      timeout: 5s
+      interval: 5s
+      retries: 3
+    depends_on:
+      analytics:
+        condition: service_healthy
+    environment:
+      STUDIO_PG_META_URL: http://meta:8080
+      POSTGRES_PASSWORD: fd0682580414f080f409ad87f9e83630
+      DEFAULT_ORGANIZATION_NAME: YourOrganization
+      DEFAULT_PROJECT_NAME: YourProject
+      SUPABASE_URL: http://kong:8000
+      SUPABASE_PUBLIC_URL: http://0.0.0.0:8026
+      SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.ewogICJyb2xlIjogImFub24iLAogICJpc3MiOiAic3VwYWJhc2UiLAogICJpYXQiOiAxNzI3MjMzMjAwLAogICJleHAiOiAxODg0OTk5NjAwCn0.O0qBbl300xfJrhmW3YktijUJQ5ZW6OXVyZjnSwSCzCg
+      SUPABASE_SERVICE_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.ewogICJyb2xlIjogInNlcnZpY2Vfcm9sZSIsCiAgImlzcyI6ICJzdXBhYmFzZSIsCiAgImlhdCI6IDE3MjcyMzMyMDAsCiAgImV4cCI6IDE4ODQ5OTk2MDAKfQ.7KpglgDbGij2ich1kiVbzBj6Znz_S5anWm0iOemyS18
+      AUTH_JWT_SECRET: 9f878Nhjk3TJyVKgyaGh83hh6Pu9j9yfxnZSuphb
+      LOGFLARE_API_KEY: your_logflare_key
+      LOGFLARE_URL: http://analytics:4000
+      NEXT_PUBLIC_ENABLE_LOGS: true
+      NEXT_ANALYTICS_BACKEND_PROVIDER: postgres
+    #ports:
+    #  - ":3000"
+
+  kong:
+    container_name: supabase-kong-n8n
+    image: kong:2.8.1
+    restart: unless-stopped
+    # https://unix.stackexchange.com/a/294837
+    entrypoint: bash -c 'eval "echo \"$$(cat ~/temp.yml)\"" > ~/kong.yml && /docker-entrypoint.sh kong docker-start'
+    ports:
+      - 8026:8000/tcp
+      - 8450:8443/tcp
+    depends_on:
+      analytics:
+        condition: service_healthy
+    environment:
+      KONG_DATABASE: "off"
+      KONG_DECLARATIVE_CONFIG: /home/kong/kong.yml
+      # https://github.com/supabase/cli/issues/14
+      KONG_DNS_ORDER: LAST,A,CNAME
+      KONG_PLUGINS: request-transformer,cors,key-auth,acl,basic-auth
+      KONG_NGINX_PROXY_PROXY_BUFFER_SIZE: 160k
+      KONG_NGINX_PROXY_PROXY_BUFFERS: 64 160k
+      SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.ewogICJyb2xlIjogImFub24iLAogICJpc3MiOiAic3VwYWJhc2UiLAogICJpYXQiOiAxNzI3MjMzMjAwLAogICJleHAiOiAxODg0OTk5NjAwCn0.O0qBbl300xfJrhmW3YktijUJQ5ZW6OXVyZjnSwSCzCg
+      SUPABASE_SERVICE_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.ewogICJyb2xlIjogInNlcnZpY2Vfcm9sZSIsCiAgImlzcyI6ICJzdXBhYmFzZSIsCiAgImlhdCI6IDE3MjcyMzMyMDAsCiAgImV4cCI6IDE4ODQ5OTk2MDAKfQ.7KpglgDbGij2ich1kiVbzBj6Znz_S5anWm0iOemyS18
+      DASHBOARD_USERNAME: admin
+      DASHBOARD_PASSWORD: 519c96b27582af2a
+      KONG_LOG_LEVEL: debug
+    volumes:
+      # https://github.com/supabase/supabase/issues/12661
+      - ${HOST_VOLUME_ROOT:-./volumes-n8n}/api/kong.yml:/home/kong/temp.yml:ro
+
+  auth:
+    container_name: supabase-auth-n8n
+    image: supabase/gotrue:v2.167.0
+    depends_on:
+      db:
+        condition: service_healthy
+      analytics:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "--no-verbose",
+          "--tries=1",
+          "--spider",
+          "http://localhost:9999/health"
+        ]
+      timeout: 5s
+      interval: 5s
+      retries: 3
+    restart: unless-stopped
+    environment:
+      GOTRUE_API_HOST: 0.0.0.0
+      GOTRUE_API_PORT: 9999
+      API_EXTERNAL_URL: http://0.0.0.0:8026
+      GOTRUE_DB_DRIVER: postgres
+      GOTRUE_DB_DATABASE_URL: postgres://supabase_auth_admin:fd0682580414f080f409ad87f9e83630@db:5450/postgres
+      GOTRUE_SITE_URL: http://0.0.0.0:3000
+      GOTRUE_URI_ALLOW_LIST: 
+      GOTRUE_DISABLE_SIGNUP: false
+      GOTRUE_JWT_ADMIN_ROLES: service_role
+      GOTRUE_JWT_AUD: authenticated
+      GOTRUE_JWT_DEFAULT_GROUP_NAME: authenticated
+      GOTRUE_JWT_EXP: 3600
+      GOTRUE_JWT_SECRET: 9f878Nhjk3TJyVKgyaGh83hh6Pu9j9yfxnZSuphb
+      GOTRUE_EXTERNAL_EMAIL_ENABLED: true
+      GOTRUE_EXTERNAL_ANONYMOUS_USERS_ENABLED: true
+      GOTRUE_MAILER_AUTOCONFIRM: true
+      GOTRUE_SMTP_ADMIN_EMAIL: your_email
+      GOTRUE_SMTP_HOST: your_smtp_host
+      GOTRUE_SMTP_PORT: 2500
+      GOTRUE_SMTP_USER: your_smtp_user
+      GOTRUE_SMTP_PASS: your_smtp_pass
+      GOTRUE_SMTP_SENDER_NAME: your_sender_name
+      GOTRUE_MAILER_URLPATHS_INVITE: 
+      GOTRUE_MAILER_URLPATHS_CONFIRMATION: 
+      GOTRUE_MAILER_URLPATHS_RECOVERY: 
+      GOTRUE_MAILER_URLPATHS_EMAIL_CHANGE: 
+      GOTRUE_EXTERNAL_PHONE_ENABLED: 
+      GOTRUE_SMS_AUTOCONFIRM: 
+    #ports:
+    #  - ":9999"
+
+  rest:
+    container_name: supabase-rest-n8n
+    image: postgrest/postgrest:v12.2.12
+    depends_on:
+      db:
+        condition: service_healthy
+      analytics:
+        condition: service_healthy
+    restart: unless-stopped
+    environment:
+      PGRST_DB_URI: postgres://authenticator:fd0682580414f080f409ad87f9e83630@db:5450/postgres
+      PGRST_DB_SCHEMAS: public,storage,graphql_public
+      PGRST_DB_ANON_ROLE: anon
+      PGRST_JWT_SECRET: 9f878Nhjk3TJyVKgyaGh83hh6Pu9j9yfxnZSuphb
+      PGRST_DB_USE_LEGACY_GUCS: "false"
+      PGRST_APP_SETTINGS_JWT_SECRET: 9f878Nhjk3TJyVKgyaGh83hh6Pu9j9yfxnZSuphb
+      PGRST_APP_SETTINGS_JWT_EXP: 3600
+   # ports:
+   #   - ":3000"
+
+  realtime:
+    container_name: realtime-dev.supabase-realtime-n8n
+    image: supabase/realtime:v2.34.7
+    depends_on:
+      db:
+        condition: service_healthy
+      analytics:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "curl",
+          "-sSfL",
+          "--head",
+          "-o",
+          "/dev/null",
+          "-H",
+          "Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.ewogICJyb2xlIjogImFub24iLAogICJpc3MiOiAic3VwYWJhc2UiLAogICJpYXQiOiAxNzI3MjMzMjAwLAogICJleHAiOiAxODg0OTk5NjAwCn0.O0qBbl300xfJrhmW3YktijUJQ5ZW6OXVyZjnSwSCzCg",
+          "http://localhost:4000/api/tenants/realtime/health"
+        ]
+      timeout: 5s
+      interval: 5s
+      retries: 3
+    restart: unless-stopped
+    environment:
+      PORT: 
+      DB_HOST: db
+      DB_PORT: 5450
+      DB_USER: supabase_admin
+      DB_PASSWORD: fd0682580414f080f409ad87f9e83630
+      DB_NAME: postgres
+      DB_AFTER_CONNECT_QUERY: 'SET search_path TO _realtime'
+      DB_ENC_KEY: supabaserealtime
+      API_JWT_SECRET: 9f878Nhjk3TJyVKgyaGh83hh6Pu9j9yfxnZSuphb
+      SECRET_KEY_BASE: UpNVntn3cDxHJpq99YMc1T1AQgQpc8kfYTuRgBiYa15BLrx8etQoXz3gZv1/u2oq
+      ERL_AFLAGS: -proto_dist inet_tcp
+      DNS_NODES: "''"
+      RLIMIT_NOFILE: "10000"
+      APP_NAME: realtime
+      SEED_SELF_HOST: true
+    #ports:
+    #  - ":4000"
+
+  storage:
+    container_name: supabase-storage-n8n
+    image: supabase/storage-api:v1.14.5
+    depends_on:
+      db:
+        condition: service_healthy
+      rest:
+        condition: service_started
+      imgproxy:
+        condition: service_started
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "wget",
+          "--no-verbose",
+          "--tries=1",
+          "--spider",
+          "http://localhost:5000/status"
+        ]
+      timeout: 5s
+      interval: 5s
+      retries: 3
+    restart: unless-stopped
+    environment:
+      ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.ewogICJyb2xlIjogImFub24iLAogICJpc3MiOiAic3VwYWJhc2UiLAogICJpYXQiOiAxNzI3MjMzMjAwLAogICJleHAiOiAxODg0OTk5NjAwCn0.O0qBbl300xfJrhmW3YktijUJQ5ZW6OXVyZjnSwSCzCg
+      SERVICE_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.ewogICJyb2xlIjogInNlcnZpY2Vfcm9sZSIsCiAgImlzcyI6ICJzdXBhYmFzZSIsCiAgImlhdCI6IDE3MjcyMzMyMDAsCiAgImV4cCI6IDE4ODQ5OTk2MDAKfQ.7KpglgDbGij2ich1kiVbzBj6Znz_S5anWm0iOemyS18
+      POSTGREST_URL: http://rest:3000
+      PGRST_JWT_SECRET: 9f878Nhjk3TJyVKgyaGh83hh6Pu9j9yfxnZSuphb
+      DATABASE_URL: postgres://supabase_storage_admin:fd0682580414f080f409ad87f9e83630@db:5450/postgres
+      REQUEST_ALLOW_X_FORWARDED_PATH: "true"
+      FILE_SIZE_LIMIT: 52428800
+      STORAGE_BACKEND: file
+      FILE_STORAGE_BACKEND_PATH: /var/lib/storage
+      TENANT_ID: stub
+      REGION: stub
+      GLOBAL_S3_BUCKET: stub
+      ENABLE_IMAGE_TRANSFORMATION: "true"
+      IMGPROXY_URL: http://imgproxy:5001
+    volumes:
+      - ${HOST_VOLUME_ROOT:-./volumes-n8n}/storage:/var/lib/storage:z
+    #ports:
+    #  - ":5000"
+
+  imgproxy:
+    container_name: supabase-imgproxy-n8n
+    image: darthsim/imgproxy:v3.8.0
+    healthcheck:
+      test: [ "CMD", "imgproxy", "health" ]
+      timeout: 5s
+      interval: 5s
+      retries: 3
+    environment:
+      IMGPROXY_BIND: ":5001"
+      IMGPROXY_LOCAL_FILESYSTEM_ROOT: /
+      IMGPROXY_USE_ETAG: "true"
+      IMGPROXY_ENABLE_WEBP_DETECTION: true
+    volumes:
+      - ${HOST_VOLUME_ROOT:-./volumes-n8n}/storage:/var/lib/storage:z
+    #ports:
+    #  - ":5001"
+
+  meta:
+    container_name: supabase-meta-n8n
+    image: supabase/postgres-meta:v0.84.2
+    depends_on:
+      db:
+        condition: service_healthy
+      analytics:
+        condition: service_healthy
+    restart: unless-stopped
+    environment:
+      PG_META_PORT: 8080
+      PG_META_DB_HOST: db
+      PG_META_DB_PORT: 5450
+      PG_META_DB_NAME: postgres
+      PG_META_DB_USER: supabase_admin
+      PG_META_DB_PASSWORD: fd0682580414f080f409ad87f9e83630
+    #ports:
+    #  - ":8080"
+
+  functions:
+    container_name: supabase-edge-functions-n8n
+    image: supabase/edge-runtime:v1.67.0
+    restart: unless-stopped
+    depends_on:
+      analytics:
+        condition: service_healthy
+    environment:
+      JWT_SECRET: 9f878Nhjk3TJyVKgyaGh83hh6Pu9j9yfxnZSuphb
+      SUPABASE_URL: http://kong:8000
+      SUPABASE_ANON_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.ewogICJyb2xlIjogImFub24iLAogICJpc3MiOiAic3VwYWJhc2UiLAogICJpYXQiOiAxNzI3MjMzMjAwLAogICJleHAiOiAxODg0OTk5NjAwCn0.O0qBbl300xfJrhmW3YktijUJQ5ZW6OXVyZjnSwSCzCg
+      SUPABASE_SERVICE_ROLE_KEY: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.ewogICJyb2xlIjogInNlcnZpY2Vfcm9sZSIsCiAgImlzcyI6ICJzdXBhYmFzZSIsCiAgImlhdCI6IDE3MjcyMzMyMDAsCiAgImV4cCI6IDE4ODQ5OTk2MDAKfQ.7KpglgDbGij2ich1kiVbzBj6Znz_S5anWm0iOemyS18
+      SUPABASE_DB_URL: postgresql://postgres:fd0682580414f080f409ad87f9e83630@:5450/postgres
+      VERIFY_JWT: "false"
+    volumes:
+      - ${HOST_VOLUME_ROOT:-./volumes-n8n}/functions:/home/deno/functions:Z
+    command:
+      - start
+      - --main-service
+      - /home/deno/functions/main
+
+  analytics:
+    container_name: supabase-analytics-n8n
+    image: supabase/logflare:1.4.0
+    healthcheck:
+      test: [ "CMD", "curl", "http://localhost:4000/health" ]
+      timeout: 10s
+      interval: 10s
+      retries: 15
+      start_period: 30s
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      LOGFLARE_NODE_HOST: 127.0.0.1
+      DB_USERNAME: supabase_admin
+      DB_DATABASE: _supabase
+      DB_HOSTNAME: db
+      DB_PORT: 5450
+      DB_PASSWORD: fd0682580414f080f409ad87f9e83630
+      DB_SCHEMA: _analytics
+      LOGFLARE_API_KEY: your_logflare_key
+      LOGFLARE_SINGLE_TENANT: true
+      LOGFLARE_SUPABASE_MODE: true
+      LOGFLARE_MIN_CLUSTER_SIZE: 1
+      POSTGRES_BACKEND_URL: postgresql://supabase_admin:fd0682580414f080f409ad87f9e83630@db:5450/postgres
+      POSTGRES_BACKEND_SCHEMA: _analytics
+      LOGFLARE_FEATURE_FLAG_OVERRIDE: multibackend=true
+    ports:
+      - "4086:4000"
+
+
+  db:
+    container_name: supabase-db-n8n
+    image: supabase/postgres:15.8.1.060
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "postgres", "-h", "localhost"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 60s
+    depends_on:
+      vector:
+        condition: service_healthy
+    command:
+      - postgres
+      - -c
+      - config_file=/etc/postgresql/postgresql.conf
+      - -c
+      - log_min_messages=fatal
+    restart: unless-stopped
+    #ports:
+    #  - ":5450"
+    environment:
+      POSTGRES_HOST: /var/run/postgresql
+      PGPORT: 5450
+      POSTGRES_PORT: 5450
+      PGPASSWORD: fd0682580414f080f409ad87f9e83630
+      POSTGRES_PASSWORD: fd0682580414f080f409ad87f9e83630
+      PGDATABASE: postgres
+      POSTGRES_DB: postgres
+      JWT_SECRET: 9f878Nhjk3TJyVKgyaGh83hh6Pu9j9yfxnZSuphb
+      JWT_EXP: 3600
+    volumes:
+      - ${HOST_VOLUME_ROOT:-./volumes-n8n}/db/realtime.sql:/docker-entrypoint-initdb.d/migrations/99-realtime.sql:Z
+      # Must be superuser to create event trigger
+      - ${HOST_VOLUME_ROOT:-./volumes-n8n}/db/webhooks.sql:/docker-entrypoint-initdb.d/init-scripts/98-webhooks.sql:Z
+      # Must be superuser to alter reserved role
+      - ${HOST_VOLUME_ROOT:-./volumes-n8n}/db/roles.sql:/docker-entrypoint-initdb.d/init-scripts/99-roles.sql:Z
+      # Initialize the database settings with JWT_SECRET and JWT_EXP
+      - ${HOST_VOLUME_ROOT:-./volumes-n8n}/db/jwt.sql:/docker-entrypoint-initdb.d/init-scripts/99-jwt.sql:Z
+      # PGDATA directory is persisted between restarts
+      - ${HOST_VOLUME_ROOT:-./volumes-n8n}/db/data:/var/lib/postgresql/data:Z
+      # Changes required for Analytics support
+      - ${HOST_VOLUME_ROOT:-./volumes-n8n}/db/_supabase.sql:/docker-entrypoint-initdb.d/migrations/97-_supabase.sql:Z
+      # Use named volume to persist pgsodium decryption key between restarts
+      - ${HOST_VOLUME_ROOT:-./volumes-n8n}/db/logs.sql:/docker-entrypoint-initdb.d/migrations/99-logs.sql:Z
+      # Changes required for Pooler support
+      - ${HOST_VOLUME_ROOT:-./volumes-n8n}/db/pooler.sql:/docker-entrypoint-initdb.d/migrations/99-pooler.sql:Z
+      # Use named volume to persist pgsodium decryption key between restarts
+      - db-config-n8n:/etc/postgresql-custom
+
+  vector:
+      container_name: supabase-vector-n8n
+      image: timberio/vector:0.28.1-alpine
+      healthcheck:
+        test:
+            [
+              "CMD",
+              "wget",
+              "--no-verbose",
+              "--tries=1",
+              "--spider",
+              "http://vector:9001/health"
+            ]
+        interval: 30s
+        timeout: 10s
+        retries: 5
+        start_period: 60s
+      volumes:
+        - ${HOST_VOLUME_ROOT:-./volumes-n8n}/logs/vector.yml:/etc/vector/vector.yml:ro
+        - /var/run/docker.sock:/var/run/docker.sock:ro
+      environment:
+        LOGFLARE_API_KEY: your_logflare_key
+      command: [ "--config", "/etc/vector/vector.yml" ]
+ # Update the DATABASE_URL if you are using an external Postgres database
+  supavisor:
+    container_name: supabase-pooler-n8n
+    image: supabase/supavisor:1.1.56
+    restart: unless-stopped
+    ports:
+      - 5450:5432
+      - :6543
+    volumes:
+      - ${HOST_SHARED_VOLUMES:-./volumes}/pooler/pooler.exs:/etc/pooler/pooler.exs:ro
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "curl",
+          "-sSfL",
+          "--head",
+          "-o",
+          "/dev/null",
+          "http://localhost:4000/api/health"
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    depends_on:
+      db:
+        condition: service_healthy
+      analytics:
+        condition: service_healthy
+    environment:
+      PORT: 4000
+      POSTGRES_PORT: 5450
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD: fd0682580414f080f409ad87f9e83630
+      DATABASE_URL: ecto://supabase_admin:fd0682580414f080f409ad87f9e83630@db:5450/_supabase
+      CLUSTER_POSTGRES: true
+      SECRET_KEY_BASE: 3/szlaud0VL9MbCn0OJnnNJhOgu17A/kbyE6Pa5HcYI85Ip530WBWXfduRDn1lBM
+      VAULT_ENC_KEY: 
+      API_JWT_SECRET: 9f878Nhjk3TJyVKgyaGh83hh6Pu9j9yfxnZSuphb
+      METRICS_JWT_SECRET: 9f878Nhjk3TJyVKgyaGh83hh6Pu9j9yfxnZSuphb
+      REGION: local
+      ERL_AFLAGS: -proto_dist inet_tcp
+      POOLER_TENANT_ID: 
+      POOLER_DEFAULT_POOL_SIZE: 
+      POOLER_MAX_CLIENT_CONN: 
+      POOLER_POOL_MODE: transaction
+    command:
+      [
+        "/bin/sh",
+        "-c",
+        "/app/bin/migrate && /app/bin/supavisor eval \"$$(cat /etc/pooler/pooler.exs)\" && /app/bin/server"
+      ]
+
+volumes:
+  db-config-n8n:
+
+

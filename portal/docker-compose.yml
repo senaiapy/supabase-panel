@@ -1,0 +1,23 @@
+name: supabase-control-painel
+
+services:
+  portal:
+    build: .
+    container_name: supabase-control-painel
+    restart: unless-stopped
+    environment:
+      PORT: 8080
+      SUPABASE_ROOT: /workspace
+      PORTAL_DATA_DIR: /workspace/portal-data
+      INSTANCE_BASE_DIR: /workspace/instances
+      GENERATE_SCRIPT: /workspace/generate.bash
+      TEMPLATE_DIR: /workspace
+      HOST_WORKSPACE_PATH: ${HOST_WORKSPACE_PATH}
+      SESSION_SECRET: ${SESSION_SECRET:-change-me}
+      CREDENTIAL_SECRET: ${CREDENTIAL_SECRET:-change-me-too}
+      OPENAI_API_KEY: ${OPENAI_API_KEY}
+    ports:
+      - "8020:8080"
+    volumes:
+      - ..:/workspace
+      - /var/run/docker.sock:/var/run/docker.sock

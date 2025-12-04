@@ -1,0 +1,7 @@
+node_modules
+npm-debug.log
+data
+portal-data
+instances
+.DS_Store
+.env
